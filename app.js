@@ -1,5 +1,6 @@
 import * as M from './model.js';
 
+const VERSION = '2';
 const KEY = 'tabletop-tally';
 const $ = s => document.querySelector(s);
 const sheet = $('#sheet');
@@ -48,6 +49,7 @@ const ICON = {
   sort: '<path d="M7 4v16M3.5 16.5 7 20l3.5-3.5M17 20V4M13.5 7.5 17 4l3.5 3.5"/>',
   dice: '<rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8.5 8.5h.01M15.5 8.5h.01M12 12h.01M8.5 15.5h.01M15.5 15.5h.01" stroke-width="2.6"/>',
   undo: '<path d="M8 5 4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11H9"/>',
+  reset: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3L20 9.4M20 4v5.4h-5.4"/>',
   archive: '<path d="M4 8h16v12H4zM3 4h18v4H3zM9.5 12h5"/>',
   flag: '<path d="M6 21V4M6 4.5h12l-2.5 4 2.5 4H6"/>',
   gear: '<path d="M4 7h8M18 7h2M4 17h2M12 17h8"/><circle cx="15" cy="7" r="2.8"/><circle cx="9" cy="17" r="2.8"/>',
@@ -87,8 +89,9 @@ function draw() {
     <nav>
       <button data-act="players">${icon('people')}Players</button>
       <button data-act="sort" ${none ? 'disabled' : ''}>${icon('sort')}Sort</button>
-      <button data-act="random" ${none ? 'disabled' : ''}>${icon('dice')}Who starts</button>
+      <button data-act="random" ${none ? 'disabled' : ''}>${icon('dice')}Random</button>
       <button data-act="undo" ${data.undo.length ? '' : 'disabled'}>${icon('undo')}Undo</button>
+      <button data-act="reset" ${none ? 'disabled' : ''}>${icon('reset')}Reset</button>
       <button data-act="archive">${icon('archive')}Archive</button>
       <button data-act="finish" ${none ? 'disabled' : ''}>${icon('flag')}Finish</button>
     </nav>`;
@@ -175,8 +178,14 @@ function finishSheet() {
     <datalist id="names">${names.map(n => `<option value="${h(n)}">`).join('')}</datalist>
     ${names.length ? `<div class="quick">${names.slice(0, 6).map(n => `<button type="button" data-act="usename" data-k="${h(n)}">${h(n)}</button>`).join('')}</div>` : ''}
     <div class="seg" id="wins">${winsHtml()}</div><div id="places">${places(g)}</div>
-    <button class="primary">Save to archive</button></form>
-    <button class="danger" data-act="clear">Clear scores without saving</button>`);
+    <button class="primary">Save to archive</button></form>`);
+}
+function resetSheet() {
+  show('Reset', `<p class="hint">Your saved players and archive stay as they are. If you change your mind, tap Undo.</p>
+    <button class="danger" data-act="clear" data-n="1">Clear scores, keep players</button>
+    <button class="danger" data-act="clear" data-n="0">Clear scores and players</button>
+    ${M.hasScores(data.game) ? '<button class="primary" data-act="finish">Save to archive instead</button>' : ''}
+    <button data-act="close">Cancel</button>`);
 }
 const winsHtml = () => [[false, 'Highest wins'], [true, 'Lowest wins']].map(([v, t]) => `<button type="button" data-act="wins" data-n="${+v}" aria-pressed="${data.game.low === v}">${t}</button>`).join('');
 function setWins(low) { data.game.low = low; save(); $('#wins').innerHTML = winsHtml(); $('#places').innerHTML = places(data.game); }
@@ -212,7 +221,7 @@ async function settingsSheet() {
     <h3>Status</h3><p>${plural(data.archive.length, 'game')} in the archive, ${plural(data.players.filter(p => !p.hidden).length, 'saved player')}.<br>
     ${standalone ? 'Installed on the Home Screen.' : 'Open in a browser, not installed.'}<br>
     ${navigator.serviceWorker?.controller ? 'Ready to use offline.' : 'Not ready for offline use yet. Reopen the app while online.'}<br>
-    ${kept ? 'This device has agreed to keep the scores.' : 'This device may clear the scores if storage runs low, so keep a backup.'}</p>`);
+    ${kept ? 'This device has agreed to keep the scores.' : 'This device may clear the scores if storage runs low, so keep a backup.'}<br>Version ${VERSION}</p>`);
 }
 
 // ---------- Number pad ----------
@@ -287,7 +296,7 @@ sheet.addEventListener('change', async e => {
 
 // ---------- Taps ----------
 const act = {
-  close, players: playersSheet, turns: turnsSheet, sort: sortSheet, rounds: roundsSheet, random: randomSheet, finish: finishSheet, settings: settingsSheet,
+  close, players: playersSheet, turns: turnsSheet, sort: sortSheet, rounds: roundsSheet, random: randomSheet, finish: finishSheet, reset: resetSheet, settings: settingsSheet,
   people: () => archiveSheet('people'),
   archive: b => archiveSheet(b.dataset.k), game: b => gameSheet(b.dataset.id), person: b => personSheet(b.dataset.pid),
   yes: () => { const f = onYes; onYes = null; f?.(); },
@@ -313,7 +322,7 @@ const act = {
   undo: () => { if (M.undo(data)) { changed(); toast('Undone.'); } },
   wins: b => setWins(b.dataset.n === '1'),
   usename: b => { sheet.querySelector('input[name=name]').value = b.dataset.k; const g = data.archive.find(x => x.name === b.dataset.k); if (g) setWins(g.low); },
-  clear: () => { M.clearScores(data); changed(); close(); toast('Scores cleared. Undo brings them back.', 4000); },
+  clear: b => { const keep = b.dataset.n === '1'; M.reset(data, keep); open.clear(); changed(); close(); toast(`${keep ? 'Scores' : 'Scores and players'} cleared. Undo brings them back.`, 4000); },
   delete: b => { const id = b.dataset.id; confirmSheet('Delete this game?', 'Its scores are removed from the archive for every player. This cannot be undone.', 'Delete', () => {
     data.archive = data.archive.filter(g => g.id !== id); save(); archiveSheet(); }, 'archive'); },
   awake: () => { data.settings.awake = !data.settings.awake; save(); wake(); settingsSheet(); },
@@ -351,8 +360,17 @@ async function wake() {
     else if (!want && lock) await lock.release();
   } catch { lock = null; }
 }
-document.addEventListener('visibilitychange', wake);
 navigator.storage?.persist?.().catch(() => {});
-navigator.serviceWorker?.register('sw.js').catch(() => {});
+const worker = navigator.serviceWorker;
+const registered = worker?.register('sw.js').catch(() => null);
+document.addEventListener('visibilitychange', () => {
+  wake();
+  if (document.visibilityState === 'visible') registered?.then(r => r?.update()).catch(() => {});
+});
+// Switch to a new version as soon as it has downloaded, but never while a sheet is open.
+if (worker?.controller) worker.addEventListener('controllerchange', () => {
+  if (sheet.open) sheet.addEventListener('close', () => location.reload(), { once: true });
+  else location.reload();
+}, { once: true });
 draw(); wake();
 if (broken) toast('Your saved scores could not be read. A copy was kept. Restore a backup from Settings.', 9000);

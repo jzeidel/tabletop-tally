@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as M from '../model.js';
 
 function table(...names) {
@@ -62,4 +63,20 @@ test('a backup restores exactly, and other files are refused', () => {
   assert.deepEqual(M.restore(M.backup(d)), { ...d, undo: [] });
   for (const bad of ['', '{}', '[]', 'null', '{"v":1,"players":[null],"archive":[]}', '{"v":1,"players":[{"id":"\\"><img>"}],"archive":[]}'])
     assert.throws(() => M.restore(bad), /not a Tabletop Tally backup/, bad);
+});
+test('reset clears scores, with or without the players, and can be undone', () => {
+  const { d, ids: [a] } = table('Ann', 'Bo');
+  M.addScore(d, a, 7); M.finish(d, 'Go', false); M.addScore(d, a, 4); M.moveRound(d.game, 1);
+  M.reset(d, true);
+  assert.deepEqual([d.game.seats.length, M.hasScores(d.game), d.game.rounds], [2, false, 1]);
+  M.undo(d);
+  assert.equal(M.total(d.game, a), 4);
+  M.reset(d, false);
+  assert.deepEqual([d.game.seats.length, d.players.length, d.archive.length], [0, 2, 1]);
+  M.undo(d);
+  assert.deepEqual([d.game.seats.length, M.total(d.game, a)], [2, 4]);
+});
+test('the app and its offline files have the same version', () => {
+  const v = f => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8').match(/const VERSION = '(\d+)'/)[1];
+  assert.equal(v('app.js'), v('sw.js'));
 });

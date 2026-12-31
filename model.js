@@ -129,10 +129,11 @@ export function finish(data, name, low, now = new Date()) {
   data.game = newGame(g.seats.map(s => ({ pid: s.pid, out: false })), g.sort);
   return saved;
 }
-export function clearScores(data) {
+/** Start over without saving. The saved player list and the archive are never touched. */
+export function reset(data, keepPlayers) {
   remember(data);
   const g = data.game;
-  data.game = newGame(g.seats.map(s => ({ pid: s.pid, out: false })), g.sort);
+  data.game = newGame(keepPlayers ? g.seats.map(s => ({ pid: s.pid, out: false })) : [], g.sort);
 }
 
 export function playerGames(data, pid) {
