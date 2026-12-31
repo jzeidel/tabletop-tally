@@ -1,5 +1,5 @@
 // Change VERSION here and in app.js with every release so that phones fetch the new files.
-const VERSION = '3';
+const VERSION = '4';
 const PREFIX = 'tabletop-tally-';
 const CACHE = PREFIX + VERSION;
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'model.js', 'manifest.webmanifest',

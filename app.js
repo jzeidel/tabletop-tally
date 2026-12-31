@@ -1,6 +1,6 @@
 import * as M from './model.js';
 
-const VERSION = '3';
+const VERSION = '4';
 const KEY = 'tabletop-tally';
 const $ = s => document.querySelector(s);
 const sheet = $('#sheet');
@@ -83,6 +83,7 @@ function draw() {
       <button data-act="round" data-n="1" ${more ? '' : 'disabled'} aria-label="Next round">›</button>
       <button data-act="settings" class="gear" aria-label="Settings">${icon('gear')}</button>
     </header>
+    <button class="game" data-act="choose">${g.gid ? h(M.savedGame(data, g.gid).name) : 'Choose a game'}</button>
     <main>${isApple && !standalone ? `<p class="note"><b>Install this first.</b> In Safari, tap Share, then Add to Home Screen. The installed app keeps its own scores, separate from this page.</p>` : ''}
     ${none ? `<div class="empty"><h1>Who’s playing?</h1><p>Add the people at the table to start a game.</p><button class="primary" data-act="players">Add players</button></div>`
       : `<ul class="players">${order.map(rowHtml).join('')}</ul>`}</main>
@@ -151,6 +152,33 @@ function playerForm(pid, from) {
     ${p ? `<button class="danger" data-act="hide" data-from="${from || ''}" data-pid="${pid}">Remove from saved players</button>` : ''}`, { back: from || '' });
   if (!p) sheet.querySelector('input').focus();
 }
+// Saved games
+const savedGames = () => data.games.filter(g => !g.hidden).sort((a, b) => a.name.localeCompare(b.name));
+let pickFrom = '', gameDraft = null;
+const seg = (low, name) => [[false, 'Highest wins'], [true, 'Lowest wins']].map(([v, t]) => `<button type="button" data-act="${name}" data-n="${+v}" aria-pressed="${low === v}">${t}</button>`).join('');
+function gamesSheet() {
+  const saved = savedGames(), on = data.game.gid;
+  show('Choose a game', `${saved.length ? `<ul class="list">${saved.map(g => `<li style="--c:var(--gold)"><button class="pick" data-act="pickgame" data-id="${g.id}" aria-pressed="${g.id === on}"><i>${g.id === on ? '✓' : ''}</i>${h(g.name)}</button></li>`).join('')}</ul>` : '<p>Add the games you play, then pick from the list each time.</p>'}
+    ${on ? '<button data-act="pickgame" data-id="">Clear the choice</button>' : ''}
+    <button data-act="newgame" data-from="games">Add a new game</button>
+    ${saved.length ? '<button data-act="managegames">Edit or remove saved games</button>' : ''}`, { back: pickFrom });
+}
+function manageGamesSheet() {
+  const saved = savedGames();
+  show('Saved games', `${saved.length ? `<ul class="list">${saved.map(g => `<li><span class="pick"><span>${h(g.name)}<small>${g.low ? 'Lowest' : 'Highest'} score wins</small></span></span>
+      <button data-act="editgame" data-id="${g.id}" aria-label="Edit ${h(g.name)}">Edit</button>
+      <button class="danger" data-act="hidegame" data-id="${g.id}" aria-label="Remove ${h(g.name)}">Remove</button></li>`).join('')}</ul>` : '<p>You have no saved games yet.</p>'}
+    <button data-act="newgame" data-from="managegames">Add a saved game</button><button class="primary" data-act="close">Done</button>`, { back: 'games' });
+}
+function gameForm(id, from) {
+  const g = id ? M.savedGame(data, id) : null;
+  gameDraft = { id, from, low: g ? g.low : false };
+  show(g ? 'Edit game' : 'New game', `<form data-form="game"><label>Name<input name="name" maxlength="60" autocomplete="off" autocapitalize="words" enterkeyhint="done" value="${g ? h(g.name) : ''}"></label>
+    <div class="seg" id="gamewins">${seg(gameDraft.low, 'gamewins')}</div><p class="error" role="alert"></p>
+    <button class="primary">${from === 'games' ? 'Save and choose' : 'Save'}</button></form>
+    ${g ? '<p class="hint">A new name also changes past plays of this game. Past winners stay the same.</p>' : ''}`, { back: from });
+  if (!g) sheet.querySelector('input').focus();
+}
 function turnsSheet() {
   const s = data.game.seats;
   show('Turn order', `<ul class="list">${s.map((x, i) => `<li style="--c:${hex(x.pid)}" class="${x.out ? 'out' : ''}"><span class="pick"><i>${i + 1}</i>${h(nameOf(x.pid))}</span>
@@ -181,10 +209,8 @@ const places = g => `<ol class="places">${M.ranking(g).map(r => `<li style="--c:
 function finishSheet() {
   const g = data.game;
   if (!M.hasScores(g)) return show('Finish game', '<p>There are no scores yet, so there is nothing to save.</p>');
-  const names = M.gameNames(data);
-  show('Finish game', `<form data-form="finish"><label>Which game was it?<input name="name" list="names" maxlength="60" autocomplete="off" autocapitalize="words" enterkeyhint="done"></label>
-    <datalist id="names">${names.map(n => `<option value="${h(n)}">`).join('')}</datalist>
-    ${names.length ? `<div class="quick">${names.slice(0, 6).map(n => `<button type="button" data-act="usename" data-k="${h(n)}">${h(n)}</button>`).join('')}</div>` : ''}
+  const chosen = M.savedGame(data, g.gid);
+  show('Finish game', `<form data-form="finish"><button type="button" class="which" data-act="chooseend"><span>${chosen ? h(chosen.name) : 'Which game was it?'}</span><small>${chosen ? 'Change' : 'Choose'}</small></button>
     <div class="seg" id="wins">${winsHtml()}</div><div id="places">${places(g)}</div>
     <button class="primary">Save to archive</button></form>`);
 }
@@ -195,8 +221,8 @@ function resetSheet() {
     ${M.hasScores(data.game) ? '<button class="primary" data-act="finish">Save to archive instead</button>' : ''}
     <button data-act="close">Cancel</button>`);
 }
-const winsHtml = () => [[false, 'Highest wins'], [true, 'Lowest wins']].map(([v, t]) => `<button type="button" data-act="wins" data-n="${+v}" aria-pressed="${data.game.low === v}">${t}</button>`).join('');
-function setWins(low) { data.game.low = low; save(); $('#wins').innerHTML = winsHtml(); $('#places').innerHTML = places(data.game); }
+const winsHtml = () => seg(data.game.low, 'wins');
+function setWins(low) { if (low !== data.game.low) M.remember(data); data.game.low = low; save(); $('#wins').innerHTML = winsHtml(); $('#places').innerHTML = places(data.game); }
 
 function archiveSheet(tab = 'games') {
   const tabs = `<div class="seg">${[['games', 'Games'], ['people', 'Players']].map(([k, t]) => `<button data-act="archive" data-k="${k}" aria-pressed="${tab === k}">${t}</button>`).join('')}</div>`;
@@ -223,7 +249,7 @@ async function settingsSheet() {
   let kept = false;
   try { kept = await navigator.storage.persisted(); } catch { /* not supported */ }
   show('Settings', `<button data-act="awake" aria-pressed="${data.settings.awake}">Keep screen on during a game: ${data.settings.awake ? 'on' : 'off'}</button>
-    <button data-act="manage">Edit or remove saved players</button>
+    <button data-act="manage">Edit or remove saved players</button><button data-act="managegames">Edit or remove saved games</button>
     <h3>Backup</h3><p>Scores are stored only on this device. Save a backup file somewhere safe, such as iCloud Drive.</p>
     <button class="primary" data-act="export">Export backup</button><button data-act="import">Restore from backup</button>
     <input type="file" id="file" accept=".json,application/json" hidden>
@@ -305,7 +331,7 @@ sheet.addEventListener('change', async e => {
 
 // ---------- Taps ----------
 const act = {
-  close, players: playersSheet, manage: manageSheet, turns: turnsSheet, sort: sortSheet, rounds: roundsSheet, random: randomSheet, finish: finishSheet, reset: resetSheet, settings: settingsSheet,
+  close, players: playersSheet, manage: manageSheet, games: gamesSheet, managegames: manageGamesSheet, turns: turnsSheet, sort: sortSheet, rounds: roundsSheet, random: randomSheet, finish: finishSheet, reset: resetSheet, settings: settingsSheet,
   people: () => archiveSheet('people'),
   archive: b => archiveSheet(b.dataset.k), game: b => gameSheet(b.dataset.id), person: b => personSheet(b.dataset.pid),
   yes: () => { const f = onYes; onYes = null; f?.(); },
@@ -330,7 +356,14 @@ const act = {
   key: b => press(b.dataset.k), padsave: () => leavePad(true), padcancel: () => leavePad(false),
   undo: () => { if (M.undo(data)) { changed(); toast('Undone.'); } },
   wins: b => setWins(b.dataset.n === '1'),
-  usename: b => { sheet.querySelector('input[name=name]').value = b.dataset.k; const g = data.archive.find(x => x.name === b.dataset.k); if (g) setWins(g.low); },
+  choose: () => { pickFrom = ''; gamesSheet(); },
+  chooseend: () => { pickFrom = 'finish'; gamesSheet(); },
+  pickgame: b => { M.pickGame(data, b.dataset.id || null); changed(); act[pickFrom || 'close'](); },
+  newgame: b => gameForm(null, b.dataset.from),
+  editgame: b => gameForm(b.dataset.id, 'managegames'),
+  gamewins: b => { gameDraft.low = b.dataset.n === '1'; $('#gamewins').innerHTML = seg(gameDraft.low, 'gamewins'); },
+  hidegame: b => { const { id, name } = M.savedGame(data, b.dataset.id); confirmSheet(`Remove ${name}?`, 'It leaves your saved list. Past plays stay in the archive.', 'Remove', () => {
+    M.removeGame(data, id); changed(); manageGamesSheet(); toast(`${name} removed.`); }, 'managegames'); },
   clear: b => { const keep = b.dataset.n === '1'; M.reset(data, keep); open.clear(); changed(); close(); toast(`${keep ? 'Scores' : 'Scores and players'} cleared. Undo brings them back.`, 4000); },
   delete: b => { const id = b.dataset.id; confirmSheet('Delete this game?', 'Its scores are removed from the archive for every player. This cannot be undone.', 'Delete', () => {
     data.archive = data.archive.filter(g => g.id !== id); save(); archiveSheet(); }, 'archive'); },
@@ -344,7 +377,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('submit', e => {
   e.preventDefault();
-  const name = e.target.elements.name.value;
+  const name = e.target.elements.name?.value;
   if (e.target.dataset.form === 'player') {
     const r = draft.pid ? M.editPlayer(data, draft.pid, name, draft.color) : M.addPlayer(data, name, draft.color);
     if (r.error) { e.target.querySelector('.error').textContent = r.error; return; }
@@ -352,13 +385,19 @@ document.addEventListener('submit', e => {
     if (r.player && from === 'players') M.seat(data, r.player.id);
     changed();
     if (from) act[from](); else close();
+  } else if (e.target.dataset.form === 'game') {
+    const { id, from, low } = gameDraft, r = id ? M.editGame(data, id, name, low) : M.addGame(data, name, low);
+    if (r.error) { e.target.querySelector('.error').textContent = r.error; return; }
+    if (r.game && from === 'games') M.pickGame(data, r.game.id);
+    changed();
+    act[from === 'games' ? pickFrom || 'close' : from]();
   } else {
-    const before = JSON.stringify(data), g = M.finish(data, name, data.game.low);
+    const before = JSON.stringify(data), g = M.finish(data);
     if (!save()) { data = JSON.parse(before); return; }
     open.clear(); resort(); draw(); wake(); gameSheet(g.id); toast('Saved to the archive.');
   }
 });
-sheet.addEventListener('close', () => { pad = null; onYes = null; });
+sheet.addEventListener('close', () => { pad = null; onYes = null; pickFrom = ''; });
 
 // ---------- Phone features ----------
 let lock = null;

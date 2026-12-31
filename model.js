@@ -7,9 +7,9 @@ const UNDO_STEPS = 50;
 
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 export const newGame = (seats = [], sort = 'turn') =>
-  ({ seats, scores: Object.fromEntries(seats.map(s => [s.pid, []])), round: 0, rounds: 1, low: false, sort });
+  ({ seats, scores: Object.fromEntries(seats.map(s => [s.pid, []])), round: 0, rounds: 1, low: false, sort, gid: null });
 export const emptyData = () =>
-  ({ v: 1, players: [], game: newGame(), undo: [], archive: [], settings: { awake: true } });
+  ({ v: 1, players: [], games: [], game: newGame(), undo: [], archive: [], settings: { awake: true } });
 
 export const sum = list => (list || []).reduce((a, b) => a + (b || 0), 0);
 export const total = (game, pid) => sum(game.scores[pid]);
@@ -71,6 +71,40 @@ export function editPlayer(data, pid, name, color) {
   Object.assign(player(data, pid), { name, color });
   return {};
 }
+const UNNAMED = 'Unnamed game';
+export const savedGame = (data, id) => data.games.find(g => g.id === id);
+const sameGame = (data, name) => data.games.find(g => g.name.toLowerCase() === name.toLowerCase());
+/** Save a game to the list. A name that was removed earlier comes back linked to its past plays. */
+export function addGame(data, name, low) {
+  name = name.trim().slice(0, 60);
+  if (!name) return { error: 'Enter a name first.' };
+  const old = sameGame(data, name);
+  if (old && !old.hidden) return { error: `${old.name} is already in your list.` };
+  if (old) { old.hidden = false; old.low = low; return { game: old }; }
+  const game = { id: uid(), name, low, hidden: false };
+  data.games.push(game);
+  return { game };
+}
+/** Rename a saved game everywhere, including past plays. Past winners are not recalculated. */
+export function editGame(data, id, name, low) {
+  name = name.trim().slice(0, 60);
+  if (!name) return { error: 'Enter a name first.' };
+  const other = sameGame(data, name);
+  if (other && other.id !== id) return { error: `${other.name} is already ${other.hidden ? 'used in your archive' : 'in your list'}.` };
+  Object.assign(savedGame(data, id), { name, low });
+  for (const g of data.archive) if (g.gid === id) g.name = name;
+  if (data.game.gid === id) data.game.low = low;
+  return {};
+}
+export function removeGame(data, id) {
+  savedGame(data, id).hidden = true;
+  if (data.game.gid === id) pickGame(data, null);
+}
+export function pickGame(data, id) {
+  remember(data);
+  data.game.gid = id;
+  if (id) data.game.low = savedGame(data, id).low;
+}
 export function seat(data, pid) {
   if (data.game.seats.some(s => s.pid === pid)) return;
   remember(data);
@@ -115,10 +149,10 @@ export function ranking(game) {
   return rows;
 }
 
-export function finish(data, name, low, now = new Date()) {
+export function finish(data, now = new Date()) {
   const g = data.game;
   const saved = {
-    id: uid(), name: name.trim().slice(0, 60) || 'Unnamed game', date: now.toISOString(), low,
+    id: uid(), gid: g.gid, name: savedGame(data, g.gid)?.name || UNNAMED, date: now.toISOString(), low: g.low,
     rounds: g.rounds, seats: g.seats.map(s => ({ pid: s.pid, out: !!s.out })),
     scores: Object.fromEntries(g.seats.map(s => [s.pid, [...(g.scores[s.pid] || [])]])),
   };
@@ -134,6 +168,7 @@ export function reset(data, keepPlayers) {
   remember(data);
   const g = data.game;
   data.game = newGame(keepPlayers ? g.seats.map(s => ({ pid: s.pid, out: false })) : [], g.sort);
+  if (keepPlayers) Object.assign(data.game, { gid: g.gid, low: g.low });
 }
 
 export function playerGames(data, pid) {
@@ -142,7 +177,6 @@ export function playerGames(data, pid) {
     return { game: g, total: row.total, place: row.place, of: g.seats.length };
   });
 }
-export const gameNames = data => [...new Set(data.archive.map(g => g.name))];
 
 /** Check a backup or the saved data, and rebuild it from known fields only. Throws if it is not usable. */
 export function clean(raw) {
@@ -163,14 +197,32 @@ export function clean(raw) {
       .slice(0, rounds).map(n => (Number.isFinite(n) ? clamp(n) : null))]));
     return { seats, rounds, scores, low: !!g.low };
   };
+  const archive = raw.archive.map(a => ({ id: id(a?.id), gid: a.gid ?? null, name: String(a.name ?? '').slice(0, 60) || UNNAMED,
+    date: Number.isNaN(Date.parse(a.date)) ? bad() : new Date(a.date).toISOString(), ...table(a) }));
+  let games;
+  if (Array.isArray(raw.games)) {
+    games = raw.games.map(x => ({ id: id(x?.id), name: String(x.name ?? '').slice(0, 60) || UNNAMED, low: !!x.low, hidden: !!x.hidden }));
+    if (new Set(games.map(x => x.id)).size !== games.length) bad();
+  } else {
+    // Saved before the list of games existed, so build the list from the archive, newest first.
+    const byName = new Map();
+    for (const a of archive) {
+      if (a.name === UNNAMED) continue;
+      const k = a.name.trim().toLowerCase();
+      if (!byName.has(k)) byName.set(k, { id: uid(), name: a.name, low: a.low, hidden: false });
+      a.gid = byName.get(k).id; a.name = byName.get(k).name;
+    }
+    games = [...byName.values()];
+  }
+  const link = x => (games.some(y => y.id === x) ? x : null);
+  for (const a of archive) a.gid = link(a.gid);
   const g = raw.game ? table(raw.game) : newGame();
   return {
-    v: 1, players,
-    game: { ...g, round: Math.min(g.rounds - 1, Math.max(0, Math.trunc(raw.game?.round) || 0)),
+    v: 1, players, games,
+    game: { ...g, gid: link(raw.game?.gid), round: Math.min(g.rounds - 1, Math.max(0, Math.trunc(raw.game?.round) || 0)),
       sort: ['turn', 'high', 'low', 'name'].includes(raw.game?.sort) ? raw.game.sort : 'turn' },
     undo: Array.isArray(raw.undo) ? raw.undo.filter(u => typeof u === 'string').slice(-UNDO_STEPS) : [],
-    archive: raw.archive.map(a => ({ id: id(a?.id), name: String(a.name ?? '').slice(0, 60) || 'Unnamed game',
-      date: Number.isNaN(Date.parse(a.date)) ? bad() : new Date(a.date).toISOString(), ...table(a) })),
+    archive,
     settings: { awake: raw.settings?.awake !== false },
   };
 }

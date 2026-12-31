@@ -44,8 +44,7 @@ label{display:grid;gap:6px;font-weight:600}input{background:var(--deep);border:1
 .list .out .pick{opacity:.55;text-decoration:line-through}
 .big{background:var(--c);color:var(--ink);border-radius:16px;padding:28px 16px;font-size:2rem;font-weight:800;text-align:center;overflow-wrap:anywhere}
 .places li{display:flex;gap:10px;align-items:center;min-height:40px}.places span{flex:1;min-width:0;overflow-wrap:anywhere}.places b{font-size:1.25rem;font-variant-numeric:tabular-nums}
-.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}.quick{display:flex;gap:6px;overflow-x:auto;padding:2px}.quick button{flex:0 0 auto}
-.links button{width:100%;text-align:left;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px}.links b{overflow-wrap:anywhere}.links span,.links em{font-style:normal;color:var(--soft);font-size:.9rem}.links em{grid-column:1/-1}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}.links button{width:100%;text-align:left;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px}.links b{overflow-wrap:anywhere}.links span,.links em{font-style:normal;color:var(--soft);font-size:.9rem}.links em{grid-column:1/-1}
 .links .dot{border-left:8px solid var(--c)}
 .scroll{overflow-x:auto}table{border-collapse:collapse;min-width:100%;font-variant-numeric:tabular-nums}
 th,td{padding:4px;text-align:center;border-bottom:1px solid var(--line);min-width:58px}td button,tbody th button{width:100%;padding:4px}td button{background:none}
@@ -59,3 +58,6 @@ dialog.pad{background:var(--c);color:var(--ink)}
 #toast{position:fixed;inset:auto 16px calc(env(safe-area-inset-bottom) + 84px);margin:auto;width:fit-content;max-width:420px;background:var(--cream);color:var(--ink);padding:10px 16px;border:0;border-radius:12px;pointer-events:none}
 @media (max-height:480px){.pad button{min-height:40px}.sums output{font-size:1.8rem}.empty{padding-top:4vh}}
 @media (max-width:359px){nav button{font-size:.66rem}}
+.game{margin:0 12px 8px;flex:0 0 auto;font-weight:700;color:var(--gold);background:none;border:1px solid var(--line);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pick small{display:block;font-weight:400;color:var(--soft);font-size:.82rem}
+.which{display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:left;font-weight:700;min-height:52px}.which span{min-width:0;overflow-wrap:anywhere}.which small{color:var(--gold)}
