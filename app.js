@@ -1,6 +1,6 @@
 import * as M from './model.js';
 
-const VERSION = '2';
+const VERSION = '3';
 const KEY = 'tabletop-tally';
 const $ = s => document.querySelector(s);
 const sheet = $('#sheet');
@@ -123,13 +123,21 @@ let onYes = null, draft = null, pad = null;
 const swatches = on => `<div class="swatches" role="group" aria-label="Color">${M.COLORS.map(([n, c], i) =>
   `<button type="button" data-act="color" data-n="${i}" style="--c:${c}" aria-label="${n}" aria-pressed="${i === on}">${i === on ? '✓' : ''}</button>`).join('')}</div>`;
 
+const savedPlayers = () => data.players.filter(p => !p.hidden).sort((a, b) => a.name.localeCompare(b.name));
 function playersSheet() {
-  const saved = data.players.filter(p => !p.hidden).sort((a, b) => a.name.localeCompare(b.name));
+  const saved = savedPlayers();
   const inGame = new Set(data.game.seats.map(s => s.pid));
   show('Players', `${saved.length ? `<p class="hint">Tap everyone who is playing.</p><ul class="list">${saved.map(p => `<li style="--c:${M.COLORS[p.color][1]}">
-      <button class="pick" data-act="toggle" data-pid="${p.id}" aria-pressed="${inGame.has(p.id)}"><i>${inGame.has(p.id) ? '✓' : ''}</i>${h(p.name)}</button>
-      <button data-act="edit" data-from="players" data-pid="${p.id}" aria-label="Edit ${h(p.name)}">Edit</button></li>`).join('')}</ul>` : ''}
-    <button data-act="new">Add someone new</button><button class="primary" data-act="close">Done</button>`);
+      <button class="pick" data-act="toggle" data-pid="${p.id}" aria-pressed="${inGame.has(p.id)}"><i>${inGame.has(p.id) ? '✓' : ''}</i>${h(p.name)}</button></li>`).join('')}</ul>` : ''}
+    <button data-act="new" data-from="players">Add someone new</button>
+    ${saved.length ? '<button data-act="manage">Edit or remove saved players</button>' : ''}<button class="primary" data-act="close">Done</button>`);
+}
+function manageSheet() {
+  const saved = savedPlayers();
+  show('Saved players', `${saved.length ? `<ul class="list">${saved.map(p => `<li style="--c:${M.COLORS[p.color][1]}"><span class="pick"><i></i>${h(p.name)}</span>
+      <button data-act="edit" data-from="manage" data-pid="${p.id}" aria-label="Edit ${h(p.name)}">Edit</button>
+      <button class="danger" data-act="hide" data-from="manage" data-pid="${p.id}" aria-label="Remove ${h(p.name)}">Remove</button></li>`).join('')}</ul>` : '<p>You have no saved players yet.</p>'}
+    <button data-act="new" data-from="manage">Add a saved player</button><button class="primary" data-act="close">Done</button>`, { back: 'players' });
 }
 function playerForm(pid, from) {
   const p = pid ? M.player(data, pid) : null, used = new Set(data.players.filter(x => !x.hidden).map(x => x.color));
@@ -138,9 +146,9 @@ function playerForm(pid, from) {
   const seated = data.game.seats.some(s => s.pid === pid);
   show(p ? 'Edit player' : 'New player', `<form data-form="player"><label>Name<input name="name" maxlength="30" autocomplete="off" autocapitalize="words" enterkeyhint="done" value="${p ? h(p.name) : ''}"></label>
     <div id="colors">${swatches(draft.color)}</div><p class="error" role="alert"></p>
-    <button class="primary">${p ? 'Save' : 'Add to game'}</button></form>
+    <button class="primary">${p || from === 'manage' ? 'Save' : 'Add to game'}</button></form>
     ${seated ? `<button data-act="unseat" data-pid="${pid}">Take out of this game</button>` : ''}
-    ${p ? `<button class="danger" data-act="hide" data-pid="${pid}">Remove from saved players</button>` : ''}`, { back: from === 'players' ? 'players' : '' });
+    ${p ? `<button class="danger" data-act="hide" data-from="${from || ''}" data-pid="${pid}">Remove from saved players</button>` : ''}`, { back: from || '' });
   if (!p) sheet.querySelector('input').focus();
 }
 function turnsSheet() {
@@ -215,6 +223,7 @@ async function settingsSheet() {
   let kept = false;
   try { kept = await navigator.storage.persisted(); } catch { /* not supported */ }
   show('Settings', `<button data-act="awake" aria-pressed="${data.settings.awake}">Keep screen on during a game: ${data.settings.awake ? 'on' : 'off'}</button>
+    <button data-act="manage">Edit or remove saved players</button>
     <h3>Backup</h3><p>Scores are stored only on this device. Save a backup file somewhere safe, such as iCloud Drive.</p>
     <button class="primary" data-act="export">Export backup</button><button data-act="import">Restore from backup</button>
     <input type="file" id="file" accept=".json,application/json" hidden>
@@ -296,18 +305,18 @@ sheet.addEventListener('change', async e => {
 
 // ---------- Taps ----------
 const act = {
-  close, players: playersSheet, turns: turnsSheet, sort: sortSheet, rounds: roundsSheet, random: randomSheet, finish: finishSheet, reset: resetSheet, settings: settingsSheet,
+  close, players: playersSheet, manage: manageSheet, turns: turnsSheet, sort: sortSheet, rounds: roundsSheet, random: randomSheet, finish: finishSheet, reset: resetSheet, settings: settingsSheet,
   people: () => archiveSheet('people'),
   archive: b => archiveSheet(b.dataset.k), game: b => gameSheet(b.dataset.id), person: b => personSheet(b.dataset.pid),
   yes: () => { const f = onYes; onYes = null; f?.(); },
-  new: () => playerForm(null, 'players'),
+  new: b => playerForm(null, b.dataset.from),
   edit: b => playerForm(b.dataset.pid, b.dataset.from),
   color: b => { draft.color = +b.dataset.n; $('#colors').innerHTML = swatches(draft.color); },
   toggle: b => { const pid = b.dataset.pid; if (data.game.seats.some(s => s.pid === pid)) M.unseat(data, pid); else M.seat(data, pid); changed(); playersSheet(); },
   unseat: b => { M.unseat(data, b.dataset.pid); changed(); close(); toast('Taken out of this game. Undo brings them back.'); },
-  hide: b => { const pid = b.dataset.pid; confirmSheet(`Remove ${nameOf(pid)}?`, 'They leave your saved list and the current game. Their past scores stay in the archive.', 'Remove', () => {
+  hide: b => { const pid = b.dataset.pid, from = b.dataset.from; confirmSheet(`Remove ${nameOf(pid)}?`, 'They leave your saved list and the current game. Their past scores stay in the archive.', 'Remove', () => {
     if (data.game.seats.some(s => s.pid === pid)) M.unseat(data, pid);
-    M.player(data, pid).hidden = true; changed(); playersSheet(); }, 'players'); },
+    M.player(data, pid).hidden = true; changed(); if (from) act[from](); else close(); toast(`${nameOf(pid)} removed.`); }, from); },
   move: b => { M.moveSeat(data, b.dataset.pid, +b.dataset.n); changed(); turnsSheet(); },
   out: b => { M.remember(data); const s = data.game.seats.find(x => x.pid === b.dataset.pid); s.out = !s.out; changed(); turnsSheet(); },
   sortby: b => { data.game.sort = b.dataset.k; changed(); close(); },
@@ -339,10 +348,10 @@ document.addEventListener('submit', e => {
   if (e.target.dataset.form === 'player') {
     const r = draft.pid ? M.editPlayer(data, draft.pid, name, draft.color) : M.addPlayer(data, name, draft.color);
     if (r.error) { e.target.querySelector('.error').textContent = r.error; return; }
-    if (r.player) M.seat(data, r.player.id);
     const from = draft.from;
+    if (r.player && from === 'players') M.seat(data, r.player.id);
     changed();
-    if (from === 'players') playersSheet(); else close();
+    if (from) act[from](); else close();
   } else {
     const before = JSON.stringify(data), g = M.finish(data, name, data.game.low);
     if (!save()) { data = JSON.parse(before); return; }
