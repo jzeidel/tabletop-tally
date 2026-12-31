@@ -1,0 +1,65 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as M from '../model.js';
+
+function table(...names) {
+  const d = M.emptyData();
+  const ids = names.map((n, i) => { const { player } = M.addPlayer(d, n, i); M.seat(d, player.id); return player.id; });
+  return { d, ids };
+}
+test('scores add up over rounds and can be corrected', () => {
+  const { d, ids: [a] } = table('Ann');
+  M.addScore(d, a, 5); M.addScore(d, a, 1);
+  assert.equal(M.moveRound(d.game, 1), true);
+  M.addScore(d, a, -10);
+  assert.equal(M.total(d.game, a), -4);
+  M.setScore(d, a, 0, 20);
+  assert.deepEqual(d.game.scores[a], [20, -10]);
+});
+test('an empty last round does not lead to another', () => {
+  const { d } = table('Ann');
+  assert.equal(M.moveRound(d.game, 1), false);
+  assert.equal(M.moveRound(d.game, -1), false);
+});
+test('undo steps back through scores and players', () => {
+  const { d, ids: [a, b] } = table('Ann', 'Bo');
+  M.addScore(d, a, 5); M.unseat(d, b); M.undo(d);
+  assert.equal(d.game.seats.length, 2);
+  M.undo(d);
+  assert.equal(M.total(d.game, a), 0);
+});
+test('ties share a place, low wins, and players who are out rank last', () => {
+  const { d, ids: [a, b, c] } = table('Ann', 'Bo', 'Cy');
+  M.addScore(d, a, 5); M.addScore(d, b, 5); M.addScore(d, c, 9);
+  assert.deepEqual(M.ranking(d.game).map(r => r.place), [1, 2, 2]);
+  d.game.low = true;
+  assert.deepEqual(M.ranking(d.game).map(r => r.place), [1, 1, 3]);
+  d.game.low = false; d.game.seats[2].out = true;
+  assert.deepEqual(M.ranking(d.game).map(r => [r.pid, r.place]), [[a, 1], [b, 1], [c, 3]]);
+});
+test('finishing archives the game, keeps the players and drops an empty last round', () => {
+  const { d, ids: [a, b] } = table('Ann', 'Bo');
+  M.addScore(d, a, 7); M.moveRound(d.game, 1);
+  const g = M.finish(d, ' Chess ', false);
+  assert.equal(g.rounds, 1); assert.equal(g.name, 'Chess');
+  assert.equal(d.game.seats.length, 2); assert.equal(M.hasScores(d.game), false); assert.equal(M.undo(d), false);
+  assert.deepEqual(M.playerGames(d, b).map(x => [x.total, x.place, x.of]), [[0, 2, 2]]);
+});
+test('a removed player comes back with their history', () => {
+  const { d, ids: [a] } = table('Ann');
+  assert.match(M.addPlayer(d, 'ann', 1).error, /already/);
+  M.player(d, a).hidden = true;
+  assert.equal(M.addPlayer(d, 'ANN', 1).player.id, a);
+});
+test('random start keeps the seating order', () => {
+  const { d, ids: [a, b, c] } = table('Ann', 'Bo', 'Cy');
+  M.startWith(d, c);
+  assert.deepEqual(d.game.seats.map(s => s.pid), [c, a, b]);
+});
+test('a backup restores exactly, and other files are refused', () => {
+  const { d, ids: [a] } = table('Ann', 'Bo');
+  M.addScore(d, a, 3); M.finish(d, 'Go', true); M.addScore(d, a, 1);
+  assert.deepEqual(M.restore(M.backup(d)), { ...d, undo: [] });
+  for (const bad of ['', '{}', '[]', 'null', '{"v":1,"players":[null],"archive":[]}', '{"v":1,"players":[{"id":"\\"><img>"}],"archive":[]}'])
+    assert.throws(() => M.restore(bad), /not a Tabletop Tally backup/, bad);
+});

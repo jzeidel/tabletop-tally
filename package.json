@@ -1,0 +1,1 @@
+{ "name": "tabletop-tally", "private": true, "type": "module", "scripts": { "test": "node --test test/model.test.js" } }
